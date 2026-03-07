@@ -1,21 +1,18 @@
 // ─────────────────────────────────────────────────────────────
-//  NASA-Grade Interactive 3D Mars Visualization — ULTRA
+//  NASA-Grade Interactive 3D Pluto Visualization — ULTRA
 //  Three.js r0.161 · ES Modules · PBR + Custom Shaders
-//  Dust Storms · Phobos · Deimos · Thin Atmosphere · Terrain
+//  Icy Surface · Charon Moon · Thin Blue Atmosphere
 // ─────────────────────────────────────────────────────────────
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 // ── Constants ──────────────────────────────────────────────
-const MARS_RADIUS = 3.4;
-const MARS_TILT = THREE.MathUtils.degToRad(25.19);
-const PHOBOS_RADIUS = 0.12;
-const PHOBOS_ORBIT_RADIUS = 5.5;
-const PHOBOS_ORBIT_SPEED = 0.3;
-const DEIMOS_RADIUS = 0.08;
-const DEIMOS_ORBIT_RADIUS = 9.0;
-const DEIMOS_ORBIT_SPEED = 0.1;
+const PLUTO_RADIUS = 2.2;
+const PLUTO_TILT = THREE.MathUtils.degToRad(122.5);
+const CHARON_RADIUS = 0.9;
+const CHARON_ORBIT_RADIUS = 6;
+const CHARON_ORBIT_SPEED = 0.04;
 
 // ── Renderer ───────────────────────────────────────────────
 const container = document.getElementById("app");
@@ -32,8 +29,8 @@ container.appendChild(renderer.domElement);
 
 // ── Scene ──────────────────────────────────────────────────
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x020100);
-scene.fog = new THREE.FogExp2(0x030201, 0.0012);
+scene.background = new THREE.Color(0x010105);
+scene.fog = new THREE.FogExp2(0x020208, 0.0012);
 
 // ── Camera ─────────────────────────────────────────────────
 const camera = new THREE.PerspectiveCamera(
@@ -42,13 +39,13 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   1000
 );
-camera.position.set(0, 5, 16);
+camera.position.set(0, 4, 14);
 
 // ── Controls ───────────────────────────────────────────────
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.04;
-controls.minDistance = 6;
+controls.minDistance = 5;
 controls.maxDistance = 50;
 controls.enablePan = false;
 controls.rotateSpeed = 0.5;
@@ -58,62 +55,266 @@ controls.autoRotateSpeed = 0.3;
 // ── Texture Loader ─────────────────────────────────────────
 const loader = new THREE.TextureLoader();
 
-function loadTex(path, encoding) {
-  const tex = loader.load(path);
-  if (encoding === "srgb") tex.encoding = THREE.sRGBEncoding;
+// ══════════════════════════════════════════════════════════
+//  PROCEDURAL TEXTURE GENERATION (In-Browser Canvas)
+// ══════════════════════════════════════════════════════════
+
+// Simple 2D value noise utilities
+function _hash(x, y) {
+  let n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function _smoothNoise(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const a = _hash(ix, iy), b = _hash(ix + 1, iy);
+  const c = _hash(ix, iy + 1), d = _hash(ix + 1, iy + 1);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+
+function _fbm(x, y, octaves = 6) {
+  let val = 0, amp = 0.5, freq = 1;
+  for (let i = 0; i < octaves; i++) {
+    val += amp * _smoothNoise(x * freq, y * freq);
+    amp *= 0.5; freq *= 2;
+  }
+  return val;
+}
+
+function _lerp(a, b, t) { return a + (b - a) * t; }
+function _clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function _lerpColor(c1, c2, t) {
+  return [_lerp(c1[0], c2[0], t), _lerp(c1[1], c2[1], t), _lerp(c1[2], c2[2], t)];
+}
+
+function generatePlutoTexture() {
+  const w = 2048, h = 1024;
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  const imgData = ctx.createImageData(w, h);
+  const d = imgData.data;
+
+  const iceWhite = [235, 225, 210];
+  const icePink = [220, 190, 175];
+  const heartBeige = [240, 230, 215];
+  const darkBrown = [85, 60, 45];
+  const craterGray = [155, 140, 130];
+  const reddishBrown = [145, 95, 65];
+  const paleTan = [200, 185, 165];
+
+  for (let py = 0; py < h; py++) {
+    const latNorm = py / h;
+    for (let px = 0; px < w; px++) {
+      const lonNorm = px / w;
+
+      const baseNoise = _fbm(lonNorm * 8, latNorm * 4, 6);
+      const detailNoise = _fbm(lonNorm * 20 + 100, latNorm * 10 + 100, 4);
+
+      // Tombaugh Regio (heart-shaped bright region)
+      const heartCx = 0.45, heartCy = 0.48;
+      const hdx = lonNorm - heartCx;
+      const hdy = (latNorm - heartCy) * 1.6;
+      const heartR = Math.sqrt(hdx * hdx + hdy * hdy);
+      const heartShape = 0.12 * (1 + 0.1 * Math.sin(Math.atan2(hdy, hdx) * 2));
+      const lobe1x = heartCx - 0.04, lobe1y = heartCy - 0.03;
+      const lobe2x = heartCx + 0.04, lobe2y = heartCy - 0.03;
+      const d1 = Math.sqrt((lonNorm - lobe1x) ** 2 + ((latNorm - lobe1y) * 1.6) ** 2);
+      const d2 = Math.sqrt((lonNorm - lobe2x) ** 2 + ((latNorm - lobe2y) * 1.6) ** 2);
+      const heartDist = Math.min(heartR / heartShape, d1 / 0.08, d2 / 0.08);
+      let heartMask = 1 - _clamp((heartDist - 0.6) / 0.4, 0, 1);
+      heartMask = heartMask * heartMask;
+
+      // Sputnik Planitia (left lobe — brighter, smoother)
+      const sputnikDist = Math.sqrt((lonNorm - 0.41) ** 2 + ((latNorm - 0.50) * 1.8) ** 2);
+      const sputnikMask = 1 - _clamp((sputnikDist - 0.04) / 0.06, 0, 1);
+
+      // Cthulhu Macula (dark equatorial region)
+      const cthulhuDist = Math.sqrt(((lonNorm - 0.75) * 1.2) ** 2 + ((latNorm - 0.55) * 2) ** 2);
+      let cthulhuMask = 1 - _clamp((cthulhuDist - 0.05) / 0.12, 0, 1);
+      cthulhuMask *= (0.7 + 0.3 * _fbm(lonNorm * 12, latNorm * 6, 3));
+
+      // Polar ice caps
+      const northPoleMask = _clamp(1 - latNorm * 5.5, 0, 1);
+      const southPoleMask = _clamp((latNorm - 0.85) * 7, 0, 1);
+      const polarMask = Math.max(northPoleMask, southPoleMask);
+
+      // Base color
+      let color = _lerpColor(paleTan, craterGray, baseNoise);
+
+      // Reddish-brown tholins areas
+      const tholinNoise = _fbm(lonNorm * 6 + 50, latNorm * 3 + 50, 3);
+      if (tholinNoise > 0.55) {
+        const t = _clamp((tholinNoise - 0.55) / 0.2, 0, 1);
+        color = _lerpColor(color, reddishBrown, t * 0.6);
+      }
+
+      // Cthulhu Macula (dark)
+      color = _lerpColor(color, darkBrown, cthulhuMask * 0.85);
+
+      // Heart (Tombaugh Regio)
+      const heartColor = _lerpColor(heartBeige, iceWhite, detailNoise * 0.3);
+      color = _lerpColor(color, heartColor, heartMask * 0.9);
+
+      // Sputnik Planitia extra bright
+      color = _lerpColor(color, iceWhite, sputnikMask * 0.7);
+
+      // Pinkish regions
+      const pinkNoise = _fbm(lonNorm * 10 + 200, latNorm * 5 + 200, 3);
+      if (pinkNoise > 0.6) {
+        const pt = _clamp((pinkNoise - 0.6) / 0.15, 0, 1);
+        color = _lerpColor(color, icePink, pt * 0.35);
+      }
+
+      // Polar ice
+      const poleColor = _lerpColor(iceWhite, [245, 240, 235], detailNoise);
+      color = _lerpColor(color, poleColor, polarMask * 0.6);
+
+      // Craters
+      const craterNoise = _fbm(lonNorm * 30 + 300, latNorm * 15 + 300, 3);
+      if (craterNoise > 0.72 && heartMask < 0.3) {
+        color[0] *= 0.85; color[1] *= 0.83; color[2] *= 0.82;
+      }
+
+      // Micro detail
+      const microDetail = _fbm(lonNorm * 50, latNorm * 25, 2) * 15 - 7;
+      color[0] = _clamp(color[0] + microDetail, 0, 255);
+      color[1] = _clamp(color[1] + microDetail, 0, 255);
+      color[2] = _clamp(color[2] + microDetail, 0, 255);
+
+      const idx = (py * w + px) * 4;
+      d[idx] = Math.round(color[0]);
+      d[idx + 1] = Math.round(color[1]);
+      d[idx + 2] = Math.round(color[2]);
+      d[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.encoding = THREE.sRGBEncoding;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
   return tex;
 }
 
-// ── Mars Group (tilted) ────────────────────────────────────
-const marsGroup = new THREE.Group();
-marsGroup.rotation.z = MARS_TILT;
-scene.add(marsGroup);
+function generateCharonTexture() {
+  const w = 1024, h = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  const imgData = ctx.createImageData(w, h);
+  const dd = imgData.data;
+
+  const baseGray = [138, 132, 128];
+  const darkGray = [95, 90, 85];
+  const lightGray = [165, 158, 152];
+  const mordorBrown = [110, 85, 72];
+
+  for (let py = 0; py < h; py++) {
+    const latNorm = py / h;
+    for (let px = 0; px < w; px++) {
+      const lonNorm = px / w;
+
+      const baseNoise = _fbm(lonNorm * 8, latNorm * 4, 5);
+      const detail = _fbm(lonNorm * 20 + 500, latNorm * 10 + 500, 3);
+
+      let color = _lerpColor(baseGray, lightGray, baseNoise * 0.5);
+      color = _lerpColor(color, darkGray, detail * 0.3);
+
+      // Mordor Macula (dark reddish-brown north pole)
+      const mordorMask = _clamp(1 - latNorm * 4.5, 0, 1);
+      color = _lerpColor(color, mordorBrown, mordorMask * 0.7);
+
+      // Craters
+      const craterNoise = _fbm(lonNorm * 25 + 700, latNorm * 12 + 700, 3);
+      if (craterNoise > 0.68) {
+        color[0] *= 0.82; color[1] *= 0.80; color[2] *= 0.79;
+      }
+      if (craterNoise > 0.65 && craterNoise < 0.68) {
+        color[0] = _clamp(color[0] * 1.15, 0, 255);
+        color[1] = _clamp(color[1] * 1.12, 0, 255);
+        color[2] = _clamp(color[2] * 1.10, 0, 255);
+      }
+
+      // Canyon system
+      const canyonY = 0.55 + 0.03 * Math.sin(lonNorm * 12);
+      const canyonDist = Math.abs(latNorm - canyonY);
+      if (canyonDist < 0.015) {
+        const t = 1 - canyonDist / 0.015;
+        color = _lerpColor(color, darkGray, t * 0.5);
+      }
+
+      // Micro detail
+      const micro = _fbm(lonNorm * 40, latNorm * 20, 2) * 12 - 6;
+      color[0] = _clamp(color[0] + micro, 0, 255);
+      color[1] = _clamp(color[1] + micro, 0, 255);
+      color[2] = _clamp(color[2] + micro, 0, 255);
+
+      const idx = (py * w + px) * 4;
+      dd[idx] = Math.round(color[0]);
+      dd[idx + 1] = Math.round(color[1]);
+      dd[idx + 2] = Math.round(color[2]);
+      dd[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.encoding = THREE.sRGBEncoding;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+// ── Pluto Group (tilted) ────────────────────────────────────
+const plutoGroup = new THREE.Group();
+plutoGroup.rotation.z = PLUTO_TILT;
+scene.add(plutoGroup);
 
 // ── Global State ───────────────────────────────────────────
 const state = {
-  showPhobos: true,
-  showDeimos: true,
-  showDustStorms: true,
+  showCharon: true,
+  showAtmosphere: true,
   rotationSpeed: 1.0,
 };
 
 // ═════════════════════════════════════════════════════════
-//  1. MARS SURFACE — Rocky PBR + Procedural Dust Storms
+//  1. PLUTO SURFACE — Icy PBR + Subtle Shimmer
 // ═════════════════════════════════════════════════════════
-function createMars() {
-  const geometry = new THREE.SphereGeometry(MARS_RADIUS, 128, 128);
+function createPluto() {
+  const geometry = new THREE.SphereGeometry(PLUTO_RADIUS, 128, 128);
 
-  const albedoMap = loadTex("textures/mars_surface.png", "srgb");
-  albedoMap.wrapS = THREE.RepeatWrapping;
-  albedoMap.wrapT = THREE.ClampToEdgeWrapping;
+  const albedoMap = generatePlutoTexture();
 
   const material = new THREE.MeshPhysicalMaterial({
     map: albedoMap,
-    roughness: 0.95,
+    roughness: 0.7,
     metalness: 0.0,
-    emissive: new THREE.Color(0x1a0800),
-    emissiveIntensity: 0.12,
-    clearcoat: 0.0,
-    clearcoatRoughness: 1.0,
+    clearcoat: 0.1,
+    clearcoatRoughness: 0.6,
+    emissive: new THREE.Color(0x040608),
+    emissiveIntensity: 0.08,
   });
 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
 
-  // ── Procedural dust storm shader ──────────────────────────
+  // ── Subtle icy shimmer shader ──────────────────────────────
   material.onBeforeCompile = (shader) => {
     shader.uniforms.time = { value: 0 };
-    shader.uniforms.dustIntensity = { value: 1.0 };
 
-    // Inject simplex noise + time + dust intensity
     shader.fragmentShader =
       `
       uniform float time;
-      uniform float dustIntensity;
 
-      // Simplex-like hash noise
+      // Simple hash noise
       vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
       vec2 mod289v2(vec2 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
       vec3 permute(vec3 x) { return mod289(((x * 34.0) + 1.0) * x); }
@@ -143,71 +344,31 @@ function createMars() {
       }
       ` + shader.fragmentShader;
 
-    // Replace map sampling with dust storm overlays
+    // Replace map sampling with icy shimmer effect
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <map_fragment>",
       `
       #ifdef USE_MAP
-        vec2 distortedUv = vMapUv;
+        vec2 mapUv = vMapUv;
 
-        // --- Seam protection mask ---
-        float seam = smoothstep(0.0, 0.02, distortedUv.x) *
-                     smoothstep(1.0, 0.98, distortedUv.x);
+        // Seam protection
+        float seam = smoothstep(0.0, 0.02, mapUv.x) *
+                     smoothstep(1.0, 0.98, mapUv.x);
         float seamMask = min(seam, 1.0);
 
-        // --- Subtle surface texture drift (much slower than gas giants) ---
-        distortedUv.x += sin(distortedUv.y * 6.0 + time * 0.02) * 0.0003 * seamMask;
+        vec4 sampledDiffuseColor = texture2D(map, mapUv);
 
-        // Wrap UV
-        distortedUv.x = fract(distortedUv.x);
+        // Subtle icy shimmer — faint specular sparkle on nitrogen plains
+        float shimmer = snoise(vec2(mapUv.x * 40.0 + time * 0.02, mapUv.y * 20.0 + time * 0.01));
+        shimmer = max(shimmer, 0.0);
+        float shimmerIntensity = shimmer * 0.025 * seamMask;
 
-        vec4 sampledDiffuseColor = texture2D(map, distortedUv);
-
-        // --- Procedural dust storm systems ---
-        // Global dust storm — slow oscillating coverage
-        float globalStormPhase = sin(time * 0.03) * 0.5 + 0.5;
-        float globalDust = snoise(vec2(distortedUv.x * 3.0 + time * 0.01, distortedUv.y * 2.0)) * 0.5 + 0.5;
-        globalDust *= globalStormPhase * 0.12 * dustIntensity;
-
-        // Regional dust storm 1 — moving dust cloud
-        vec2 storm1Center = vec2(
-          fract(0.3 + time * 0.005),
-          0.4 + sin(time * 0.02) * 0.05
-        );
-        float storm1Dist = length(distortedUv - storm1Center);
-        float storm1Mask = smoothstep(0.15, 0.0, storm1Dist);
-        float storm1Noise = snoise(vec2(distortedUv.x * 8.0 + time * 0.04, distortedUv.y * 8.0 + time * 0.02));
-        float storm1 = storm1Noise * storm1Mask * 0.2 * dustIntensity;
-
-        // Regional dust storm 2 — smaller, faster
-        vec2 storm2Center = vec2(
-          fract(0.7 + time * 0.008),
-          0.6 + cos(time * 0.03) * 0.03
-        );
-        float storm2Dist = length(distortedUv - storm2Center);
-        float storm2Mask = smoothstep(0.08, 0.0, storm2Dist);
-        float storm2Noise = snoise(vec2(distortedUv.x * 12.0 + time * 0.06, distortedUv.y * 12.0));
-        float storm2 = storm2Noise * storm2Mask * 0.15 * dustIntensity;
-
-        // Fine dust turbulence overlay — gritty texture
-        float fineDust = snoise(vec2(distortedUv.x * 20.0 + time * 0.03, distortedUv.y * 20.0 + time * 0.01)) * 0.015;
-        fineDust += snoise(vec2(distortedUv.x * 40.0 + time * 0.05, distortedUv.y * 40.0)) * 0.008;
-        fineDust *= dustIntensity;
-
-        // Dust color — warm sandy orange overlay
-        vec3 dustColor = vec3(0.85, 0.45, 0.18);
-
-        // Blend dust storms into surface
-        float totalDust = globalDust + max(storm1, 0.0) + max(storm2, 0.0);
-        sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, dustColor, totalDust * 0.5);
-        sampledDiffuseColor.rgb += fineDust * dustColor;
-
-        // Slight warm tint shift during heavy storms
-        float stormTint = globalStormPhase * 0.03 * dustIntensity;
-        sampledDiffuseColor.rgb += vec3(stormTint, stormTint * 0.3, 0.0);
+        // Cool blue-white shimmer tint
+        vec3 shimmerColor = vec3(0.7, 0.8, 1.0);
+        sampledDiffuseColor.rgb += shimmerColor * shimmerIntensity;
 
         // Safety clamp
-        sampledDiffuseColor.rgb = clamp(sampledDiffuseColor.rgb, vec3(0.05), vec3(1.0));
+        sampledDiffuseColor.rgb = clamp(sampledDiffuseColor.rgb, vec3(0.02), vec3(1.0));
 
         #ifdef DECODE_VIDEO_TEXTURE
           sampledDiffuseColor = vec4(mix(pow(sampledDiffuseColor.rgb * 0.9478672986 + vec3(0.0521327014), vec3(2.4)), sampledDiffuseColor.rgb * 0.0773993808, vec3(lessThanEqual(sampledDiffuseColor.rgb, vec3(0.04045)))), sampledDiffuseColor.w);
@@ -224,11 +385,11 @@ function createMars() {
 }
 
 // ═════════════════════════════════════════════════════════
-//  2. ATMOSPHERE — Very thin, subtle Mars atmosphere
+//  2. ATMOSPHERE — Very thin, pale blue Pluto atmosphere
 // ═════════════════════════════════════════════════════════
 function createAtmosphere() {
-  // --- Inner glow (extremely subtle limb haze) ---
-  const innerGeo = new THREE.SphereGeometry(MARS_RADIUS + 0.08, 128, 128);
+  // --- Inner glow (faint blue limb haze) ---
+  const innerGeo = new THREE.SphereGeometry(PLUTO_RADIUS + 0.06, 128, 128);
   const innerMat = new THREE.ShaderMaterial({
     vertexShader: `
       varying vec3 vNormal;
@@ -246,11 +407,11 @@ function createAtmosphere() {
 
       void main() {
         float fresnel = 1.0 - dot(vNormal, vViewDir);
-        // Very tight falloff — barely visible
-        float glow = pow(fresnel, 6.0);
+        // Tight falloff — very thin atmosphere
+        float glow = pow(fresnel, 5.0);
 
-        vec3 atmColor = vec3(0.8, 0.3, 0.1);
-        float alpha = glow * 0.06;
+        vec3 atmColor = vec3(0.4, 0.6, 1.0);
+        float alpha = glow * 0.04;
         gl_FragColor = vec4(atmColor, alpha);
       }
     `,
@@ -263,7 +424,7 @@ function createAtmosphere() {
   const innerMesh = new THREE.Mesh(innerGeo, innerMat);
 
   // --- Outer haze (barely perceptible edge glow) ---
-  const outerGeo = new THREE.SphereGeometry(MARS_RADIUS + 0.3, 64, 64);
+  const outerGeo = new THREE.SphereGeometry(PLUTO_RADIUS + 0.25, 64, 64);
   const outerMat = new THREE.ShaderMaterial({
     vertexShader: `
       varying vec3 vNormal;
@@ -280,9 +441,9 @@ function createAtmosphere() {
       varying vec3 vViewDir;
       void main() {
         float fresnel = 1.0 - dot(vNormal, vViewDir);
-        float haze = pow(fresnel, 8.0);
-        vec3 hazeColor = vec3(0.9, 0.4, 0.15);
-        gl_FragColor = vec4(hazeColor, haze * 0.08);
+        float haze = pow(fresnel, 7.0);
+        vec3 hazeColor = vec3(0.5, 0.7, 1.0);
+        gl_FragColor = vec4(hazeColor, haze * 0.05);
       }
     `,
     blending: THREE.AdditiveBlending,
@@ -299,84 +460,35 @@ function createAtmosphere() {
 }
 
 // ═════════════════════════════════════════════════════════
-//  3. PHOBOS — Close, fast-orbiting irregular moon
+//  3. CHARON — Large spherical moon with gray surface
 // ═════════════════════════════════════════════════════════
-function createMoon(radius, orbitRadius, colorBase) {
+function createCharon() {
   const group = new THREE.Group();
 
-  // Irregular shape via icosahedron with vertex jitter
-  const geometry = new THREE.IcosahedronGeometry(radius, 2);
-  const posAttr = geometry.attributes.position;
-  for (let i = 0; i < posAttr.count; i++) {
-    const x = posAttr.getX(i);
-    const y = posAttr.getY(i);
-    const z = posAttr.getZ(i);
-    const len = Math.sqrt(x * x + y * y + z * z);
-    const jitter = 1.0 + (Math.random() - 0.5) * 0.35;
-    posAttr.setXYZ(i, x * jitter, y * jitter, z * jitter);
-  }
-  geometry.computeVertexNormals();
-
-  // Procedural cratered texture (canvas)
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext("2d");
-
-  // Base dark gray
-  ctx.fillStyle = `rgb(${colorBase[0]}, ${colorBase[1]}, ${colorBase[2]})`;
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Add craters
-  for (let i = 0; i < 60; i++) {
-    const cx = Math.random() * 256;
-    const cy = Math.random() * 256;
-    const cr = 2 + Math.random() * 12;
-    const brightness = Math.floor(colorBase[0] * (0.6 + Math.random() * 0.3));
-    ctx.beginPath();
-    ctx.arc(cx, cy, cr, 0, Math.PI * 2);
-    ctx.fillStyle = `rgb(${brightness}, ${brightness - 5}, ${brightness - 10})`;
-    ctx.fill();
-    // Crater rim highlight
-    ctx.beginPath();
-    ctx.arc(cx - cr * 0.2, cy - cr * 0.2, cr * 0.8, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(${brightness + 20}, ${brightness + 15}, ${brightness + 10}, 0.3)`;
-    ctx.fill();
-  }
-
-  // Noise texture overlay
-  for (let px = 0; px < 256; px++) {
-    for (let py = 0; py < 256; py++) {
-      if (Math.random() > 0.7) {
-        const v = Math.floor(Math.random() * 30);
-        ctx.fillStyle = `rgba(${v}, ${v}, ${v}, 0.15)`;
-        ctx.fillRect(px, py, 1, 1);
-      }
-    }
-  }
-
-  const moonTexture = new THREE.CanvasTexture(canvas);
+  const geometry = new THREE.SphereGeometry(CHARON_RADIUS, 64, 64);
+  const charonMap = generateCharonTexture();
 
   const material = new THREE.MeshPhysicalMaterial({
-    map: moonTexture,
-    roughness: 0.95,
+    map: charonMap,
+    roughness: 0.85,
     metalness: 0.0,
-    emissive: new THREE.Color(0x0a0604),
-    emissiveIntensity: 0.1,
+    emissive: new THREE.Color(0x030303),
+    emissiveIntensity: 0.05,
   });
 
   const moonMesh = new THREE.Mesh(geometry, material);
   moonMesh.castShadow = true;
+  moonMesh.receiveShadow = true;
   group.add(moonMesh);
 
   // Orbit path indicator
   const orbitCurve = new THREE.EllipseCurve(
-    0, 0, orbitRadius, orbitRadius * 0.98, 0, Math.PI * 2, false, 0
+    0, 0, CHARON_ORBIT_RADIUS, CHARON_ORBIT_RADIUS * 0.98, 0, Math.PI * 2, false, 0
   );
   const orbitPoints = orbitCurve.getPoints(128);
   const orbitGeo = new THREE.BufferGeometry().setFromPoints(orbitPoints);
   const orbitMat = new THREE.LineBasicMaterial({
-    color: 0x662211,
+    color: 0x334466,
     transparent: true,
     opacity: 0.12,
     depthWrite: false,
@@ -384,7 +496,7 @@ function createMoon(radius, orbitRadius, colorBase) {
   const orbitLine = new THREE.Line(orbitGeo, orbitMat);
   orbitLine.rotation.x = -Math.PI / 2;
 
-  return { moonGroup: group, orbitLine };
+  return { charonGroup: group, charonOrbitLine: orbitLine };
 }
 
 // ═════════════════════════════════════════════════════════
@@ -486,7 +598,7 @@ function createStarfield() {
 }
 
 // ═════════════════════════════════════════════════════════
-//  5. SPACE DUST — Warm-tinted cosmic dust
+//  5. SPACE DUST — Cold blues/purples cosmic dust
 // ═════════════════════════════════════════════════════════
 function createNebulaDust() {
   const count = 800;
@@ -494,10 +606,10 @@ function createNebulaDust() {
   const colors = new Float32Array(count * 3);
 
   const palette = [
-    [0.35, 0.15, 0.08],  // Deep rust
-    [0.25, 0.12, 0.05],  // Brown
-    [0.4, 0.18, 0.06],   // Warm amber
-    [0.2, 0.1, 0.15],    // Dark mauve
+    [0.10, 0.15, 0.30],  // Deep cold blue
+    [0.08, 0.10, 0.25],  // Dark navy
+    [0.15, 0.12, 0.28],  // Purple-blue
+    [0.12, 0.18, 0.35],  // Icy blue
   ];
 
   for (let i = 0; i < count; i++) {
@@ -532,11 +644,11 @@ function createNebulaDust() {
 }
 
 // ═════════════════════════════════════════════════════════
-//  6. LIGHTING — Warm harsh Mars sunlight
+//  6. LIGHTING — Dim, cool-white (Pluto is far from Sun)
 // ═════════════════════════════════════════════════════════
 function createLighting() {
-  // Warm orange sunlight — Mars is closer to the sun than outer planets
-  const sunLight = new THREE.DirectionalLight(0xffe0c0, 2.5);
+  // Cool white distant sunlight — Pluto is 40 AU from the Sun
+  const sunLight = new THREE.DirectionalLight(0xf0f0ff, 0.8);
   sunLight.position.set(25, 5, 20);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
@@ -548,22 +660,22 @@ function createLighting() {
   sunLight.shadow.camera.bottom = -10;
   sunLight.shadow.bias = -0.0005;
 
-  // Very dim warm ambient — harsh contrast
-  const ambientLight = new THREE.AmbientLight(0x553320, 0.08);
+  // Dim cool ambient
+  const ambientLight = new THREE.AmbientLight(0x1a2030, 0.1);
 
-  // Deep rust rim light
-  const rimLight = new THREE.DirectionalLight(0x882200, 0.25);
+  // Cold blue rim light
+  const rimLight = new THREE.DirectionalLight(0x223355, 0.2);
   rimLight.position.set(-15, 5, -15);
 
-  // Subtle warm fill from below
-  const fillLight = new THREE.DirectionalLight(0x221100, 0.1);
+  // Subtle cool fill from below
+  const fillLight = new THREE.DirectionalLight(0x0a0a15, 0.08);
   fillLight.position.set(0, -10, 5);
 
   return { sunLight, ambientLight, rimLight, fillLight };
 }
 
 // ═════════════════════════════════════════════════════════
-//  7. SUN LENS FLARE (warm sprite)
+//  7. SUN LENS FLARE (cool white/blue sprite)
 // ═════════════════════════════════════════════════════════
 function createSunSprite() {
   const canvas = document.createElement("canvas");
@@ -571,10 +683,10 @@ function createSunSprite() {
   canvas.height = 128;
   const ctx = canvas.getContext("2d");
   const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, "rgba(255,255,230,1)");
-  grad.addColorStop(0.1, "rgba(255,240,200,0.8)");
-  grad.addColorStop(0.3, "rgba(255,180,80,0.3)");
-  grad.addColorStop(1, "rgba(255,120,30,0)");
+  grad.addColorStop(0, "rgba(240,245,255,1)");
+  grad.addColorStop(0.1, "rgba(220,230,255,0.8)");
+  grad.addColorStop(0.3, "rgba(160,190,240,0.3)");
+  grad.addColorStop(1, "rgba(80,120,200,0)");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
 
@@ -583,12 +695,12 @@ function createSunSprite() {
     map: tex,
     blending: THREE.AdditiveBlending,
     transparent: true,
-    opacity: 0.7,
+    opacity: 0.5,
     depthWrite: false,
   });
   const sprite = new THREE.Sprite(mat);
   sprite.position.set(25, 5, 20);
-  sprite.scale.set(4, 4, 1);
+  sprite.scale.set(3, 3, 1);
   return sprite;
 }
 
@@ -596,31 +708,20 @@ function createSunSprite() {
 //  ASSEMBLE SCENE
 // ═════════════════════════════════════════════════════════
 
-// Mars surface
-const mars = createMars();
-marsGroup.add(mars);
+// Pluto surface
+const pluto = createPluto();
+plutoGroup.add(pluto);
 
 // Atmosphere glow
 const atmosphere = createAtmosphere();
-marsGroup.add(atmosphere);
+plutoGroup.add(atmosphere);
 
-// Phobos
-const { moonGroup: phobosGroup, orbitLine: phobosOrbit } = createMoon(
-  PHOBOS_RADIUS, PHOBOS_ORBIT_RADIUS, [85, 80, 75]
-);
-let phobosAngle = 0;
-phobosGroup.position.set(PHOBOS_ORBIT_RADIUS, 0, 0);
-marsGroup.add(phobosGroup);
-marsGroup.add(phobosOrbit);
-
-// Deimos
-const { moonGroup: deimosGroup, orbitLine: deimosOrbit } = createMoon(
-  DEIMOS_RADIUS, DEIMOS_ORBIT_RADIUS, [95, 90, 82]
-);
-let deimosAngle = Math.PI; // Start opposite to Phobos
-deimosGroup.position.set(DEIMOS_ORBIT_RADIUS, 0, 0);
-marsGroup.add(deimosGroup);
-marsGroup.add(deimosOrbit);
+// Charon
+const { charonGroup, charonOrbitLine } = createCharon();
+let charonAngle = 0;
+charonGroup.position.set(CHARON_ORBIT_RADIUS, 0, 0);
+plutoGroup.add(charonGroup);
+plutoGroup.add(charonOrbitLine);
 
 // Starfield layers
 const starLayers = createStarfield();
@@ -656,39 +757,27 @@ function animate() {
 
   const speed = state.rotationSpeed;
 
-  // ── Mars rotation (similar to Earth ~24.6h) ──
-  mars.rotation.y += delta * 0.10 * speed;
+  // ── Pluto rotation (very slow: ~6.4 Earth days) ──
+  pluto.rotation.y += delta * 0.015 * speed;
 
-  // ── Dust storm shader time ──
-  if (mars.userData.shader) {
-    mars.userData.shader.uniforms.time.value += delta * speed;
-    mars.userData.shader.uniforms.dustIntensity.value = state.showDustStorms ? 1.0 : 0.0;
+  // ── Icy shimmer shader time ──
+  if (pluto.userData.shader) {
+    pluto.userData.shader.uniforms.time.value += delta * speed;
   }
 
-  // ── Phobos orbit (fast, close, prograde) ──
-  phobosGroup.visible = state.showPhobos;
-  phobosOrbit.visible = state.showPhobos;
-  if (state.showPhobos) {
-    phobosAngle += delta * PHOBOS_ORBIT_SPEED * speed;
-    phobosGroup.position.x = Math.cos(phobosAngle) * PHOBOS_ORBIT_RADIUS;
-    phobosGroup.position.z = Math.sin(phobosAngle) * PHOBOS_ORBIT_RADIUS * 0.98;
-    phobosGroup.position.y = Math.sin(phobosAngle * 0.5) * 0.15;
-    // Self rotation
-    phobosGroup.children[0].rotation.y += delta * 0.08;
-    phobosGroup.children[0].rotation.x += delta * 0.03;
-  }
+  // ── Atmosphere visibility ──
+  atmosphere.visible = state.showAtmosphere;
 
-  // ── Deimos orbit (slower, farther, prograde) ──
-  deimosGroup.visible = state.showDeimos;
-  deimosOrbit.visible = state.showDeimos;
-  if (state.showDeimos) {
-    deimosAngle += delta * DEIMOS_ORBIT_SPEED * speed;
-    deimosGroup.position.x = Math.cos(deimosAngle) * DEIMOS_ORBIT_RADIUS;
-    deimosGroup.position.z = Math.sin(deimosAngle) * DEIMOS_ORBIT_RADIUS * 0.98;
-    deimosGroup.position.y = Math.sin(deimosAngle * 0.3) * 0.1;
-    // Self rotation
-    deimosGroup.children[0].rotation.y += delta * 0.04;
-    deimosGroup.children[0].rotation.x += delta * 0.015;
+  // ── Charon orbit (slow, close, tidally locked) ──
+  charonGroup.visible = state.showCharon;
+  charonOrbitLine.visible = state.showCharon;
+  if (state.showCharon) {
+    charonAngle += delta * CHARON_ORBIT_SPEED * speed;
+    charonGroup.position.x = Math.cos(charonAngle) * CHARON_ORBIT_RADIUS;
+    charonGroup.position.z = Math.sin(charonAngle) * CHARON_ORBIT_RADIUS * 0.98;
+    charonGroup.position.y = Math.sin(charonAngle * 0.3) * 0.08;
+    // Tidally locked — always faces Pluto
+    charonGroup.children[0].rotation.y = -charonAngle + Math.PI;
   }
 
   // ── Starfield parallax rotation + twinkling ──
@@ -739,59 +828,50 @@ window.addEventListener("resize", onWindowResize);
 //  UI INTERACTIONS
 // ═════════════════════════════════════════════════════════
 
-// ── Mars Info Panel ──
-const marsBtn = document.getElementById("marsBtn");
-const marsPanel = document.getElementById("marsPanel");
+// ── Pluto Info Panel ──
+const plutoBtn = document.getElementById("plutoBtn");
+const plutoPanel = document.getElementById("plutoPanel");
 const closePanel = document.getElementById("closePanel");
 
-marsBtn.addEventListener("click", () => {
-  marsPanel.classList.add("visible");
+plutoBtn.addEventListener("click", () => {
+  plutoPanel.classList.add("visible");
 });
 
 closePanel.addEventListener("click", () => {
-  marsPanel.classList.remove("visible");
+  plutoPanel.classList.remove("visible");
 });
 
-marsPanel.addEventListener("click", (e) => {
-  if (e.target === marsPanel) {
-    marsPanel.classList.remove("visible");
+plutoPanel.addEventListener("click", (e) => {
+  if (e.target === plutoPanel) {
+    plutoPanel.classList.remove("visible");
   }
 });
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    marsPanel.classList.remove("visible");
+    plutoPanel.classList.remove("visible");
   }
 });
 
 // ── Control Bar Interactions ──
-const togglePhobosBtn = document.getElementById("togglePhobos");
-const toggleDeimosBtn = document.getElementById("toggleDeimos");
-const toggleDustBtn = document.getElementById("toggleDust");
+const toggleCharonBtn = document.getElementById("toggleCharon");
+const toggleAtmosphereBtn = document.getElementById("toggleAtmosphere");
 const speedSlider = document.getElementById("speedSlider");
 const speedValue = document.getElementById("speedValue");
 
-if (togglePhobosBtn) {
-  togglePhobosBtn.addEventListener("click", () => {
-    state.showPhobos = !state.showPhobos;
-    togglePhobosBtn.classList.toggle("active", state.showPhobos);
-    togglePhobosBtn.textContent = state.showPhobos ? "◉ Phobos" : "○ Phobos";
+if (toggleCharonBtn) {
+  toggleCharonBtn.addEventListener("click", () => {
+    state.showCharon = !state.showCharon;
+    toggleCharonBtn.classList.toggle("active", state.showCharon);
+    toggleCharonBtn.textContent = state.showCharon ? "◉ Charon" : "○ Charon";
   });
 }
 
-if (toggleDeimosBtn) {
-  toggleDeimosBtn.addEventListener("click", () => {
-    state.showDeimos = !state.showDeimos;
-    toggleDeimosBtn.classList.toggle("active", state.showDeimos);
-    toggleDeimosBtn.textContent = state.showDeimos ? "◉ Deimos" : "○ Deimos";
-  });
-}
-
-if (toggleDustBtn) {
-  toggleDustBtn.addEventListener("click", () => {
-    state.showDustStorms = !state.showDustStorms;
-    toggleDustBtn.classList.toggle("active", state.showDustStorms);
-    toggleDustBtn.textContent = state.showDustStorms ? "◉ Dust Storms" : "○ Dust Storms";
+if (toggleAtmosphereBtn) {
+  toggleAtmosphereBtn.addEventListener("click", () => {
+    state.showAtmosphere = !state.showAtmosphere;
+    toggleAtmosphereBtn.classList.toggle("active", state.showAtmosphere);
+    toggleAtmosphereBtn.textContent = state.showAtmosphere ? "◉ Atmosphere" : "○ Atmosphere";
   });
 }
 
@@ -810,19 +890,19 @@ presetBtns.forEach((btn) => {
     let target;
     switch (preset) {
       case "front":
-        target = new THREE.Vector3(0, 0, 16);
+        target = new THREE.Vector3(0, 0, 14);
         break;
       case "top":
-        target = new THREE.Vector3(0, 20, 0.1);
+        target = new THREE.Vector3(0, 18, 0.1);
         break;
       case "surface":
-        target = new THREE.Vector3(3, 1, 5);
+        target = new THREE.Vector3(2.5, 0.8, 4);
         break;
-      case "olympus":
-        target = new THREE.Vector3(-2, 3, 6);
+      case "heart":
+        target = new THREE.Vector3(-1.5, 2, 5.5);
         break;
       default:
-        target = new THREE.Vector3(0, 5, 16);
+        target = new THREE.Vector3(0, 4, 14);
     }
     animateCameraTo(target);
   });
